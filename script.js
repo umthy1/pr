@@ -303,13 +303,14 @@ wheel.addEventListener('click', async () => {
     const duration = 4 + Math.random() * 2.5;
     const leadIn = 0.04;
 
-    // Use the audio clock for the animation too, when available.
+    // Sound is scheduled on the audio clock, but the visual
+    // animation ALWAYS uses performance.now(). The audio clock
+    // can freeze (e.g. in fullscreen), which would stall the wheel.
     const audioStart = soundReady
       ? audioContext.currentTime + leadIn
       : 0;
 
-    const visualStart =
-      performance.now() + leadIn * 1000;
+    const visualStart = performance.now() + leadIn * 1000;
 
     if (soundReady) {
       scheduleSpinClicks(
@@ -321,9 +322,7 @@ wheel.addEventListener('click', async () => {
     }
 
     function step(now) {
-      const elapsed = soundReady
-        ? audioContext.currentTime - audioStart
-        : (now - visualStart) / 1000;
+      const elapsed = (now - visualStart) / 1000;
 
       const p = Math.max(
         0,
