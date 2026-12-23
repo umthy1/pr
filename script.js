@@ -278,74 +278,85 @@ wheel.addEventListener('click', async () => {
 
   spinning = true;
 
-  const seg = 360 / SEGMENTS;
-  const pick = Math.floor(Math.random() * SEGMENTS);
-  const jitter = (Math.random() - 0.5) * seg * 0.7;
+  try {
+    const seg = 360 / SEGMENTS;
+    const pick = Math.floor(Math.random() * SEGMENTS);
+    const jitter = (Math.random() - 0.5) * seg * 0.7;
 
-  const desired =
-    (pick + 0.5) * seg + jitter + POINTER_OFFSET;
+    const desired =
+      (pick + 0.5) * seg + jitter + POINTER_OFFSET;
 
-  const current = ((angle % 360) + 360) % 360;
-  const delta = ((desired - current) % 360 + 360) % 360;
-  const spins = 4 + Math.floor(Math.random() * 3);
-  const target = angle + spins * 360 + delta;
+    const current = ((angle % 360) + 360) % 360;
+    const delta = ((desired - current) % 360 + 360) % 360;
+    const spins = 4 + Math.floor(Math.random() * 3);
+    const target = angle + spins * 360 + delta;
 
-  result.setAttribute('value', 'Spinning...');
+    result.setAttribute('value', 'Spinning...');
 
-  const soundReady = await enableSound();
+    // Never let audio block the spin: fall back after 300 ms.
+    const soundReady = await Promise.race([
+      enableSound(),
+      new Promise(resolve => setTimeout(() => resolve(false), 300))
+    ]);
 
-  const start = angle;
-  const duration = 4 + Math.random() * 2.5;
-  const leadIn = 0.04;
+    const start = angle;
+    const duration = 4 + Math.random() * 2.5;
+    const leadIn = 0.04;
 
-  // Use the audio clock for the animation too, when available.
-  const audioStart = soundReady
-    ? audioContext.currentTime + leadIn
-    : 0;
+    // Use the audio clock for the animation too, when available.
+    const audioStart = soundReady
+      ? audioContext.currentTime + leadIn
+      : 0;
 
-  const visualStart =
-    performance.now() + leadIn * 1000;
+    const visualStart =
+      performance.now() + leadIn * 1000;
 
-  if (soundReady) {
-    scheduleSpinClicks(
-      start,
-      target,
-      duration,
-      audioStart
-    );
-  }
-
-  function step(now) {
-    const elapsed = soundReady
-      ? audioContext.currentTime - audioStart
-      : (now - visualStart) / 1000;
-
-    const p = Math.max(
-      0,
-      Math.min(elapsed / duration, 1)
-    );
-
-    const eased = 1 - Math.pow(1 - p, 3);
-
-    angle = start + (target - start) * eased;
-
-    pivot.setAttribute('rotation', {
-      x: 0,
-      y: 0,
-      z: angle
-    });
-
-    if (p < 1) {
-      requestAnimationFrame(step);
-    } else {
-      spinning = false;
-
-      result.setAttribute(
-  'value',
-  formatActivity(activities[pick])
-    );
+    if (soundReady) {
+      scheduleSpinClicks(
+        start,
+        target,
+        duration,
+        audioStart
+      );
     }
-  }
 
-  requestAnimationFrame(step);
+    function step(now) {
+      const elapsed = soundReady
+        ? audioContext.currentTime - audioStart
+        : (now - visualStart) / 1000;
+
+      const p = Math.max(
+        0,
+        Math.min(elapsed / duration, 1)
+      );
+
+      const eased = 1 - Math.pow(1 - p, 3);
+
+      angle = start + (target - start) * eased;
+
+      pivot.setAttribute('rotation', {
+        x: 0,
+        y: 0,
+        z: angle
+      });
+
+      if (p < 1) {
+        requestAnimationFrame(step);
+      } else {
+        spinning = false;
+
+        result.setAttribute(
+          'value',
+          formatActivity(activities[pick])
+        );
+      }
+    }
+
+    requestAnimationFrame(step);
+  } catch (error) {
+    // Release the lock so the wheel can always be clicked again.
+    console.warn('Spin failed:', error);
+    spinning = false;
+    result.setAttribute('value', 'Probeer het nog eens');
+  }
 });
