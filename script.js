@@ -273,7 +273,7 @@ function scheduleSpinClicks(start, target, duration, audioStart) {
   }
 }
 
-wheel.addEventListener('click', async () => {
+async function spinWheel() {
   if (spinning || window.tourArrowEditing) return;
 
   spinning = true;
@@ -293,7 +293,6 @@ wheel.addEventListener('click', async () => {
 
     result.setAttribute('value', 'Spinning...');
 
-    // Never let audio block the spin: fall back after 300 ms.
     const soundReady = await Promise.race([
       enableSound(),
       new Promise(resolve => setTimeout(() => resolve(false), 300))
@@ -303,47 +302,32 @@ wheel.addEventListener('click', async () => {
     const duration = 4 + Math.random() * 2.5;
     const leadIn = 0.04;
 
-    // Sound is scheduled on the audio clock, but the visual
-    // animation ALWAYS uses performance.now(). The audio clock
-    // can freeze (e.g. in fullscreen), which would stall the wheel.
     const audioStart = soundReady
       ? audioContext.currentTime + leadIn
       : 0;
 
+    // Visual animation always uses performance.now(); the audio
+    // clock can freeze and would otherwise stall the wheel.
     const visualStart = performance.now() + leadIn * 1000;
 
     if (soundReady) {
-      scheduleSpinClicks(
-        start,
-        target,
-        duration,
-        audioStart
-      );
+      scheduleSpinClicks(start, target, duration, audioStart);
     }
 
     function step(now) {
       const elapsed = (now - visualStart) / 1000;
 
-      const p = Math.max(
-        0,
-        Math.min(elapsed / duration, 1)
-      );
-
+      const p = Math.max(0, Math.min(elapsed / duration, 1));
       const eased = 1 - Math.pow(1 - p, 3);
 
       angle = start + (target - start) * eased;
 
-      pivot.setAttribute('rotation', {
-        x: 0,
-        y: 0,
-        z: angle
-      });
+      pivot.setAttribute('rotation', { x: 0, y: 0, z: angle });
 
       if (p < 1) {
         requestAnimationFrame(step);
       } else {
         spinning = false;
-
         result.setAttribute(
           'value',
           formatActivity(activities[pick])
@@ -353,9 +337,60 @@ wheel.addEventListener('click', async () => {
 
     requestAnimationFrame(step);
   } catch (error) {
-    // Release the lock so the wheel can always be clicked again.
     console.warn('Spin failed:', error);
     spinning = false;
     result.setAttribute('value', 'Probeer het nog eens');
   }
-});
+}
+
+// Windowed mode: use A-Frame's cursor-generated click.
+wheel.addEventListener('click', spinWheel);
+
+// Fullscreen/VR mode: A-Frame stops emitting entity clicks from the
+// mouse cursor, so handle a real canvas click and raycast manually.
+(function addNativeWheelClick() {
+  const sceneEl = document.querySelector('a-scene');
+
+  function attach() {
+    const canvas = sceneEl.canvas;
+    if (!canvas) return;
+
+    let downX = 0;
+    let downY = 0;
+    let downTime = 0;
+
+    canvas.addEventListener('pointerdown', event => {
+      downX = event.clientX;
+      downY = event.clientY;
+      downTime = performance.now();
+    });
+
+    canvas.addEventListener('pointerup', event => {
+      const moved = Math.hypot(
+        event.clientX - downX,
+        event.clientY - downY
+      );
+
+      // Ignore drags (looking around) and long presses.
+      if (moved > 12) return;
+      if (performance.now() - downTime > 700) return;
+
+      const rect = canvas.getBoundingClientRect();
+
+      const ndc = new AFRAME.THREE.Vector2(
+        ((event.clientX - rect.left) / rect.width) * 2 - 1,
+        -((event.clientY - rect.top) / rect.height) * 2 + 1
+      );
+
+      const raycaster = new AFRAME.THREE.Raycaster();
+      raycaster.setFromCamera(ndc, sceneEl.camera);
+
+      if (raycaster.intersectObject(wheel.object3D, true).length) {
+        spinWheel();
+      }
+    });
+  }
+
+  if (sceneEl.hasLoaded) attach();
+  else sceneEl.addEventListener('loaded', attach);
+})();
